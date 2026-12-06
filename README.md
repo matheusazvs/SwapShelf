@@ -452,13 +452,14 @@ El resultado demuestra el funcionamiento del Reconciler Pattern: Terraform ident
 
 Las evidencias de esta prueba se encuentran en la carpeta `evidence/hito3/`:
 
-| Archivo                                                                             | Evidencia                           |
-| ----------------------------------------------------------------------------------- | ----------------------------------- | --- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [01-terraform-initial-plan.png](evidence/hito3/01-terraform-initial-plan.png)       | Estado inicial sin diferencias      |
-| [02-manual-drift-change.png](evidence/hito3/02-manual-drift-change.png)             | Modificación manual en Azure        |
-| [03-terraform-drift-detected.png](evidence/hito3/03-terraform-drift-detected.png)   | Detección del drift por Terraform   |
-| [04-terraform-drift-corrected.png](evidence/hito3/04-terraform-drift-corrected.png) | Corrección mediante Terraform Apply |
-| [05-terraform-final-plan.png](evidence/hito3/05-terraform-final-plan.png)           | Verificación final sin diferencias  |     | [06-terraform-destroy-complete.png](evidence/hito3/06-terraform-destroy-complete.png) | Eliminación correcta de los 18 recursos mediante Terraform Destroy |
+| Archivo                                                                               | Evidencia                                                          |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [01-terraform-initial-plan.png](evidence/hito3/01-terraform-initial-plan.png)         | Estado inicial sin diferencias                                     |
+| [02-manual-drift-change.png](evidence/hito3/02-manual-drift-change.png)               | Modificación manual en Azure                                       |
+| [03-terraform-drift-detected.png](evidence/hito3/03-terraform-drift-detected.png)     | Detección del drift por Terraform                                  |
+| [04-terraform-drift-corrected.png](evidence/hito3/04-terraform-drift-corrected.png)   | Corrección mediante Terraform Apply                                |
+| [05-terraform-final-plan.png](evidence/hito3/05-terraform-final-plan.png)             | Verificación final sin diferencias                                 |
+| [06-terraform-destroy-complete.png](evidence/hito3/06-terraform-destroy-complete.png) | Eliminación correcta de los 18 recursos mediante Terraform Destroy |
 
 ### 16.9. Mantenimiento y gestión de la infraestructura
 
@@ -469,8 +470,10 @@ La infraestructura puede gestionarse mediante los comandos habituales de Terrafo
 - `terraform apply`: crea o actualiza los recursos necesarios.
 - `terraform destroy`: elimina los recursos administrados por la configuración principal.
 
-El backend remoto se mantiene como infraestructura independiente para conservar el estado de Terraform mientras siga siendo necesario.
+El backend remoto se mantiene como infraestructura independiente para conservar el estado de Terraform y permitir futuras operaciones.
 
-La eliminación de los recursos de la aplicación debe realizarse de forma controlada, teniendo en cuenta la persistencia de los datos y la necesidad de conservar las evidencias y la documentación del despliegue.
+Tras finalizar las pruebas del Hito 3, se ejecutó `terraform destroy`, que eliminó correctamente los 18 recursos de la infraestructura principal. Se verificó que el grupo de recursos `rg-swapshelf-hito3` ya no existía, mientras que `rg-swapshelf-tfstate` permanecía disponible.
 
-La infraestructura utiliza recursos de Azure que pueden generar costes mientras permanecen aprovisionados. Por ello, es importante revisar y eliminar los recursos que ya no sean necesarios.
+La eliminación de la infraestructura de la aplicación se realizó después de recopilar y conservar las evidencias del despliegue, las pruebas del Reconciler Pattern y la documentación correspondiente.
+
+Los recursos del backend remoto de Azure pueden generar costes mientras permanezcan aprovisionados. Por ello, deberán revisarse y eliminarse cuando ya no sea necesario conservar el estado remoto de Terraform.
