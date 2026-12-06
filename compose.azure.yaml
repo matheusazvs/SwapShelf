@@ -1,0 +1,79 @@
+services:
+  catalog:
+    image: ghcr.io/matheusazvs/swapshelf-catalog:latest
+    container_name: swapshelf-catalog
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    environment:
+      DB_HOST: catalog-db
+      DB_PORT: 5432
+      DB_USER: ${CATALOG_DB_USER}
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+      DB_NAME: ${CATALOG_DB_NAME}
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+    networks:
+      - catalog-network
+      - services-network
+
+  exchange:
+    image: ghcr.io/matheusazvs/swapshelf-exchange:latest
+    container_name: swapshelf-exchange
+    restart: unless-stopped
+    ports:
+      - "8002:8000"
+    environment:
+      DB_HOST: exchange-db
+      DB_PORT: 5432
+      DB_USER: ${EXCHANGE_DB_USER}
+      DB_PASSWORD: ${EXCHANGE_DB_PASSWORD}
+      DB_NAME: ${EXCHANGE_DB_NAME}
+    depends_on:
+      exchange-db:
+        condition: service_healthy
+    networks:
+      - exchange-network
+      - services-network
+
+  catalog-db:
+    image: postgres:16-alpine
+    container_name: swapshelf-catalog-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${CATALOG_DB_USER}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD}
+      POSTGRES_DB: ${CATALOG_DB_NAME}
+    volumes:
+      - /srv/swapshelf-data/catalog:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - catalog-network
+
+  exchange-db:
+    image: postgres:16-alpine
+    container_name: swapshelf-exchange-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${EXCHANGE_DB_USER}
+      POSTGRES_PASSWORD: ${EXCHANGE_DB_PASSWORD}
+      POSTGRES_DB: ${EXCHANGE_DB_NAME}
+    volumes:
+      - /srv/swapshelf-data/exchange:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - exchange-network
+
+networks:
+  catalog-network:
+  exchange-network:
+  services-network:

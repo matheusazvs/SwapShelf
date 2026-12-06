@@ -1,0 +1,85 @@
+
+#cloud-config
+
+package_update: true
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - openssl
+
+bootcmd:
+  - mkdir -p /opt/swapshelf
+
+write_files:
+  - path: /opt/swapshelf/compose.azure.yaml
+    owner: root:root
+    permissions: '0644'
+    content: |
+${join("\n", [for line in split("\n", trimspace(compose_file_content)) : format("      %s", line)])}
+runcmd:
+  # Install Docker using the official installation script
+  - curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+  - sh /tmp/get-docker.sh
+  - systemctl enable docker
+  - systemctl start docker
+  - apt-get install -y docker-compose-plugin
+
+  # Prepare and mount the persistent data disk
+  - |
+    set -eu
+
+    mkdir -p /srv/swapshelf-data
+
+    DEVICE="/dev/disk/azure/scsi1/lun0"
+
+    if [ ! -e "$DEVICE" ]; then
+      echo "Data disk not found" >&2
+      exit 1
+    fi
+
+    DEVICE="$(readlink -f "$DEVICE")"
+
+    if [ ! -b "$DEVICE" ]; then
+      echo "Invalid data disk device" >&2
+      exit 1
+    fi
+
+    if ! blkid "$DEVICE" >/dev/null 2>&1; then
+      mkfs.ext4 -F "$DEVICE"
+    fi
+
+    UUID="$(blkid -s UUID -o value "$DEVICE")"
+
+    grep -q "UUID=$UUID" /etc/fstab || \
+      echo "UUID=$UUID /srv/swapshelf-data ext4 defaults,nofail 0 2" >> /etc/fstab
+
+    mountpoint -q /srv/swapshelf-data || mount /srv/swapshelf-data
+
+    mkdir -p /srv/swapshelf-data/catalog
+    mkdir -p /srv/swapshelf-data/exchange
+
+    chown -R 70:70 /srv/swapshelf-data/catalog
+    chown -R 70:70 /srv/swapshelf-data/exchange
+
+  # Generate credentials and deploy the services
+  - |
+    set -eu
+
+    umask 077
+
+    cat > /opt/swapshelf/.env <<EOF
+    CATALOG_DB_USER=catalog_user
+    CATALOG_DB_PASSWORD=$(openssl rand -hex 32)
+    CATALOG_DB_NAME=catalog_db
+    EXCHANGE_DB_USER=exchange_user
+    EXCHANGE_DB_PASSWORD=$(openssl rand -hex 32)
+    EXCHANGE_DB_NAME=exchange_db
+    EOF
+
+    chmod 600 /opt/swapshelf/.env
+
+    cd /opt/swapshelf
+    docker compose -f compose.azure.yaml pull
+    docker compose -f compose.azure.yaml up -d
