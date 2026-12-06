@@ -279,3 +279,196 @@ Se utilizarán commits semánticos para identificar el propósito de cada cambio
 - `ci:` cambios en la integración continua.
 
 Las Issues de GitHub se utilizarán para registrar las historias de usuario y las tareas. Cada Pull Request deberá estar relacionado con la Issue correspondiente cuando sea aplicable.
+
+## 16. Infraestructura Cloud e Infraestructura como Código
+
+### 16.1. Arquitectura de despliegue en Azure
+
+La arquitectura de SwapShelf ha evolucionado desde un entorno de desarrollo basado en contenedores hacia un despliegue en Microsoft Azure mediante infraestructura como servicio (IaaS).
+
+La infraestructura utiliza una máquina virtual Ubuntu 22.04 LTS que ejecuta los microservicios mediante Docker Compose. Los servicios y sus respectivas bases de datos PostgreSQL se despliegan como contenedores independientes.
+
+Los principales recursos desplegados son:
+
+- Un Resource Group para agrupar los recursos de la aplicación.
+- Una red virtual (VNet) para proporcionar conectividad.
+- Dos subredes: una pública y otra privada.
+- Una máquina virtual Linux para ejecutar la aplicación.
+- Una dirección IP pública estática.
+- Un Network Security Group (NSG) para controlar el tráfico de red.
+- Un disco administrado para almacenar los datos persistentes de las bases de datos.
+
+La infraestructura se despliega en la región `spaincentral` de Azure.
+
+### 16.2. Infraestructura de red y seguridad
+
+La red virtual `vnet-swapshelf` utiliza el rango de direcciones `10.0.0.0/16` y está dividida en dos subredes:
+
+- **Subred pública (`snet-public`):** rango `10.0.1.0/24`. Aloja la interfaz de red de la máquina virtual.
+- **Subred privada (`snet-private`):** rango `10.0.2.0/24`. Está preparada para alojar recursos que no necesiten exposición pública.
+
+Se han configurado tablas de rutas para ambas subredes y un Network Security Group asociado a la subred pública.
+
+Las reglas de entrada permiten únicamente el tráfico necesario para la administración y el acceso a las API:
+
+| Servicio     | Puerto | Protocolo |
+| ------------ | -----: | --------- |
+| SSH          |     22 | TCP       |
+| Catalog API  |   8001 | TCP       |
+| Exchange API |   8002 | TCP       |
+
+El acceso está restringido a la dirección IP pública autorizada mediante una máscara `/32`.
+
+Las bases de datos PostgreSQL no tienen puertos publicados en la máquina virtual. Su comunicación se realiza mediante redes internas de Docker, reduciendo su exposición directa.
+
+### 16.3. Cómputo y despliegue de microservicios
+
+La aplicación se ejecuta en una máquina virtual Ubuntu 22.04 LTS Gen2 con el tamaño `Standard_B2s_v2`.
+
+El despliegue utiliza Docker Engine y Docker Compose. Las imágenes de los microservicios se obtienen de GitHub Container Registry (GHCR):
+
+- `ghcr.io/matheusazvs/swapshelf-catalog:latest`
+- `ghcr.io/matheusazvs/swapshelf-exchange:latest`
+
+Cada microservicio dispone de su propia instancia de PostgreSQL:
+
+- Catalog Service y Catalog Database.
+- Exchange Service y Exchange Database.
+
+En total, se ejecutan cuatro contenedores Docker. Las bases de datos incorporan comprobaciones de salud (_health checks_) y los servicios dependen de que sus respectivas bases de datos estén disponibles antes de iniciarse.
+
+Las API están accesibles mediante los siguientes endpoints:
+
+- Catalog API: `http://68.221.140.149:8001/docs`
+- Exchange API: `http://68.221.140.149:8002/docs`
+
+Ambos servicios exponen su documentación interactiva mediante Swagger UI.
+
+### 16.4. Almacenamiento y persistencia
+
+Para garantizar la persistencia de los datos se ha creado un disco administrado de Azure (_Azure Managed Disk_) con las siguientes características:
+
+- Nombre: `disk-swapshelf-data`.
+- Capacidad: 32 GB.
+- Tipo: Standard_LRS.
+- Punto de montaje: `/srv/swapshelf-data`.
+
+El disco está conectado a la máquina virtual y contiene los datos de las dos bases de datos PostgreSQL:
+
+- `/srv/swapshelf-data/catalog`
+- `/srv/swapshelf-data/exchange`
+
+Docker Compose utiliza estos directorios como volúmenes persistentes para PostgreSQL.
+
+De esta manera, los datos se almacenan en un disco independiente del sistema operativo de la máquina virtual.
+
+### 16.5. Infraestructura como Código con Terraform
+
+La infraestructura se define mediante Terraform utilizando una organización modular para facilitar su mantenimiento y reutilización.
+
+La estructura principal del proyecto es:
+
+terraform/
+├── main.tf
+├── providers.tf
+├── variables.tf
+├── outputs.tf
+├── .terraform.lock.hcl
+├── modules/
+│ ├── network/
+│ ├── compute/
+│ └── storage/
+└── bootstrap/
+├── main.tf
+├── providers.tf
+├── variables.tf
+├── outputs.tf
+└── .terraform.lock.hcl
+
+Cada módulo tiene una responsabilidad específica:
+
+- **network:** crea la red virtual, las subredes, las tablas de rutas y las reglas de seguridad.
+- **compute:** configura la máquina virtual, su interfaz de red, la dirección IP pública y el proceso de inicialización.
+- **storage:** crea el disco administrado destinado a los datos persistentes.
+
+Los archivos principales de Terraform permiten separar la configuración del proveedor, las variables de entrada, los recursos y los valores de salida.
+
+Los parámetros sensibles o específicos del entorno se mantienen fuera del repositorio mediante archivos `terraform.tfvars`, excluidos del control de versiones.
+
+También se mantiene un directorio independiente `terraform/bootstrap/`, responsable de crear los recursos necesarios para alojar el estado remoto de Terraform.
+
+### 16.6. Estado remoto y bloqueo
+
+Terraform utiliza un backend remoto de Azure Blob Storage para almacenar el estado de la infraestructura.
+
+La configuración utiliza:
+
+- Resource Group: `rg-swapshelf-tfstate`.
+- Storage Account: `stswapshelftfstate2026`.
+- Container: `tfstate`.
+- Archivo de estado: `swapshelf.tfstate`.
+
+La autenticación del backend se realiza mediante Microsoft Entra ID, utilizando la opción `use_azuread_auth`.
+
+Se ha asignado el rol `Storage Blob Data Contributor` para permitir las operaciones necesarias sobre el estado.
+
+Azure Blob Storage proporciona mecanismos de bloqueo mediante leases, evitando modificaciones concurrentes del estado durante las operaciones de Terraform.
+
+El estado del proceso de bootstrap se mantiene localmente, separado del estado principal de la infraestructura.
+
+### 16.7. Automatización y configuración inicial
+
+La configuración inicial de la máquina virtual se realiza mediante Cloud-init, integrado en Terraform.
+
+Durante el arranque, el proceso automatiza las siguientes tareas:
+
+- Instalación y configuración de Docker Engine.
+- Instalación del complemento Docker Compose.
+- Preparación y montaje del disco administrado.
+- Creación de los directorios persistentes para PostgreSQL.
+- Configuración de los permisos de acceso a los directorios.
+- Generación aleatoria de las credenciales de las bases de datos.
+- Creación del archivo `.env` con permisos restringidos.
+- Descarga de las imágenes de los microservicios desde GHCR.
+- Inicio de los contenedores mediante Docker Compose.
+
+Este procedimiento permite desplegar la aplicación de forma automatizada sin tener que configurar manualmente cada componente de la máquina virtual.
+
+### 16.8. Verificación del Reconciler Pattern
+
+Se ha realizado una prueba práctica para verificar la capacidad de Terraform de detectar y corregir divergencias entre la infraestructura declarada y el estado real (_configuration drift_).
+
+La prueba se desarrolló en cinco etapas:
+
+1. **Estado inicial:** se ejecutó `terraform plan` y se confirmó que no existían diferencias entre la configuración y la infraestructura desplegada.
+2. **Modificación manual:** se modificó directamente en Azure la regla de seguridad de Catalog API, cambiando su puerto de destino de `8001` a `8003`.
+3. **Detección de la divergencia:** se ejecutó nuevamente `terraform plan`. Terraform identificó el cambio externo y mostró que el puerto debía volver a `8001`.
+4. **Reconciliación:** se ejecutó `terraform apply`, que restauró el valor definido en los archivos de configuración.
+5. **Verificación final:** se ejecutó un último `terraform plan`, que confirmó que la infraestructura volvía a coincidir con la configuración declarada.
+
+El resultado demuestra el funcionamiento del Reconciler Pattern: Terraform identifica las diferencias entre el estado deseado y el estado real y permite restaurar la configuración declarativa.
+
+Las evidencias de esta prueba se encuentran en la carpeta `evidence/hito3/`:
+
+| Archivo                                                                             | Evidencia                           |
+| ----------------------------------------------------------------------------------- | ----------------------------------- |
+| [01-terraform-initial-plan.png](evidence/hito3/01-terraform-initial-plan.png)       | Estado inicial sin diferencias      |
+| [02-manual-drift-change.png](evidence/hito3/02-manual-drift-change.png)             | Modificación manual en Azure        |
+| [03-terraform-drift-detected.png](evidence/hito3/03-terraform-drift-detected.png)   | Detección del drift por Terraform   |
+| [04-terraform-drift-corrected.png](evidence/hito3/04-terraform-drift-corrected.png) | Corrección mediante Terraform Apply |
+| [05-terraform-final-plan.png](evidence/hito3/05-terraform-final-plan.png)           | Verificación final sin diferencias  |
+
+### 16.9. Mantenimiento y gestión de la infraestructura
+
+La infraestructura puede gestionarse mediante los comandos habituales de Terraform:
+
+- `terraform init`: inicializa el proyecto y configura el backend.
+- `terraform plan`: compara la configuración declarada con el estado de la infraestructura.
+- `terraform apply`: crea o actualiza los recursos necesarios.
+- `terraform destroy`: elimina los recursos administrados por la configuración principal.
+
+El backend remoto se mantiene como infraestructura independiente para conservar el estado de Terraform mientras siga siendo necesario.
+
+La eliminación de los recursos de la aplicación debe realizarse de forma controlada, teniendo en cuenta la persistencia de los datos y la necesidad de conservar las evidencias y la documentación del despliegue.
+
+La infraestructura utiliza recursos de Azure que pueden generar costes mientras permanecen aprovisionados. Por ello, es importante revisar y eliminar los recursos que ya no sean necesarios.
