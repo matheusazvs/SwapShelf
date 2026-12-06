@@ -446,17 +446,19 @@ La prueba se desarrolló en cinco etapas:
 4. **Reconciliación:** se ejecutó `terraform apply`, que restauró el valor definido en los archivos de configuración.
 5. **Verificación final:** se ejecutó un último `terraform plan`, que confirmó que la infraestructura volvía a coincidir con la configuración declarada.
 
+Una vez finalizadas las pruebas, se ejecutó `terraform destroy`, que eliminó correctamente los 18 recursos administrados por la configuración principal. El backend remoto se mantuvo independiente para conservar el estado de Terraform.
+
 El resultado demuestra el funcionamiento del Reconciler Pattern: Terraform identifica las diferencias entre el estado deseado y el estado real y permite restaurar la configuración declarativa.
 
 Las evidencias de esta prueba se encuentran en la carpeta `evidence/hito3/`:
 
 | Archivo                                                                             | Evidencia                           |
-| ----------------------------------------------------------------------------------- | ----------------------------------- |
+| ----------------------------------------------------------------------------------- | ----------------------------------- | --- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [01-terraform-initial-plan.png](evidence/hito3/01-terraform-initial-plan.png)       | Estado inicial sin diferencias      |
 | [02-manual-drift-change.png](evidence/hito3/02-manual-drift-change.png)             | Modificación manual en Azure        |
 | [03-terraform-drift-detected.png](evidence/hito3/03-terraform-drift-detected.png)   | Detección del drift por Terraform   |
 | [04-terraform-drift-corrected.png](evidence/hito3/04-terraform-drift-corrected.png) | Corrección mediante Terraform Apply |
-| [05-terraform-final-plan.png](evidence/hito3/05-terraform-final-plan.png)           | Verificación final sin diferencias  |
+| [05-terraform-final-plan.png](evidence/hito3/05-terraform-final-plan.png)           | Verificación final sin diferencias  |     | [06-terraform-destroy-complete.png](evidence/hito3/06-terraform-destroy-complete.png) | Eliminación correcta de los 18 recursos mediante Terraform Destroy |
 
 ### 16.9. Mantenimiento y gestión de la infraestructura
 
